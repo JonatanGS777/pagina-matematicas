@@ -203,6 +203,7 @@
   }
   function iniciarDestreza(id) {
     if (!DZ[id]) return;
+    if (!puedeEmpezarOtra()) return;
     const items = muestraDestreza(id);
     if (!items.length) return;
     session = {
@@ -271,6 +272,7 @@
     return barajar(out);
   }
   function iniciarCuestionario(mod) {
+    if (!puedeEmpezarOtra()) return;
     const items = muestraCuestionario(mod);
     if (!items.length) return;
     const iniciales = {};
@@ -502,6 +504,25 @@
   function sesionAbierta() {
     return session && !session.examen && !session.terminado ? session : null;
   }
+  // Hay una sola sesión a la vez. Empezar otra cosa con un simulacro sin entregar
+  // lo borraría sin guardar nada (sus respuestas se registran al entregar), así
+  // que se pregunta antes. Cancelar lleva de vuelta al simulacro.
+  function simulacroEnCurso() {
+    return session && session.examen && !session.entregado ? session : null;
+  }
+  function puedeEmpezarOtra() {
+    const s = simulacroEnCurso();
+    if (!s) return true;
+    const hechas = Object.values(s.respuestas).filter(r => r !== "" && r != null).length;
+    const abandonar = confirm(`Tienes un simulacro en curso (${hechas} de ${s.items.length} contestadas). ` +
+      `Si empiezas otra práctica, ese simulacro se pierde y no se guarda.\n\n` +
+      `Aceptar: abandonar el simulacro.\nCancelar: volver al simulacro.`);
+    if (!abandonar) { ir("#/simulacro/sesion"); return false; }
+    detenerReloj();
+    borrarSesion();
+    session = null;
+    return true;
+  }
 
   /* ===================== Cuenta de la escuela ===================== */
   const ERRORES_ENTRADA = {
@@ -705,9 +726,8 @@
       window.scrollTo(0, 0);
       return;
     }
-    if (session && session.examen && !session.entregado && !["simulacro"].includes(r)) {
-      // Salir de un examen en curso: se conserva la sesión, pero se avisa.
-    }
+    // Salir de un simulacro en curso conserva la sesión: Inicio, Practica y
+    // Simulacro muestran el aviso, y empezar otra cosa pide confirmar.
     if (r === "inicio") { document.title = "CRECE 10 · Matemáticas — Práctica guiada"; vInicio(); }
     else if (r === "aprende") { document.title = "Aprende · CRECE 10"; vAprende(); }
     else if (r === "modulo") { document.title = (MOD[partes[1]] ? MOD[partes[1]].nombre + " · " : "") + "CRECE 10"; vModulo(partes[1], partes[2]); }
@@ -752,7 +772,9 @@
             <h1>Geometría que se entiende.<br><em>Práctica que se queda.</em></h1>
             <p class="lead">Un plan de práctica independiente para prepararte para la prueba CRECE, aunque tu maestro no esté en el salón. Explicaciones claras, figuras, pistas y un registro de lo que ya dominas.</p>
             <div class="btn-row">
-              <a class="btn btn-primary btn-lg" href="#/practica">Empezar a practicar ${ICON.arrow}</a>
+              ${STATE.diagnostico || hechos
+                ? `<a class="btn btn-primary btn-lg" href="#/practica">Empezar a practicar ${ICON.arrow}</a>`
+                : `<button class="btn btn-primary btn-lg" data-action="iniciar-diagnostico">Empezar con el diagnóstico ${ICON.arrow}</button>`}
               <a class="btn btn-secondary btn-lg" href="#/aprende">Ver las rutas</a>
             </div>
             <div class="hero-note">
@@ -779,7 +801,7 @@
             </div>
             <div class="route-step">
               <span class="route-num">3</span>
-              <div><b>Mide tu progreso</b><span>Un simulacro de 25 ítems cuando completes dos rutas.</span></div>
+              <div><b>Mide tu progreso</b><span>Cuando lleves dos rutas trabajadas, haz un simulacro de 25 ítems.</span></div>
             </div>
             <div class="route-foot">
               <span class="chip ${recDom.n ? "verde" : "oro"}">${recDom.n ? recDom.pct + "% en " + esc(rec.corto) : "Sin diagnóstico"}</span>
@@ -1106,7 +1128,7 @@
           <span class="eyebrow">Practica</span>
           <h1>Una sesión corta, con retroalimentación</h1>
           <p class="lead">Elige una ruta o mezcla todo. Cada respuesta te explica el porqué y te dice cuál error evitar.</p>
-          ${sesionAbierta() ? `<div style="max-width:560px">${avisoSesionPendiente()}</div>` : ""}
+          ${sesionAbierta() || simulacroEnCurso() ? `<div style="max-width:560px">${avisoSesionPendiente()}</div>` : ""}
 
           <div class="setup" style="margin-top:32px">
             <div>
@@ -1150,6 +1172,7 @@
   }
 
   function iniciarPractica(mod, n, modo) {
+    if (!puedeEmpezarOtra()) return;
     n = Number(n) || 10;
     let items;
     if (mod === "errores") {
@@ -1170,6 +1193,7 @@
   }
 
   function iniciarDiagnostico() {
+    if (!puedeEmpezarOtra()) return;
     const items = [];
     RUTAS.forEach(m => items.push(...muestraModulo(m.id, 2)));
     session = { modo: "diagnostico", items: barajar(items), idx: 0, respuestas: {}, revisado: {}, flags: {}, inicio: Date.now(), examen: false, entregado: false };
@@ -2577,6 +2601,7 @@
     if (a === "entregar") { entregarExamen(false); return; }
 
     if (a === "repetir-fallos") {
+      if (!puedeEmpezarOtra()) return;
       // Tras un simulacro, los fallos están en STATE.ultimoExamen (la sesión del
       // examen no usa «revisado»). Así funciona también después de recargar.
       const deExamen = el.dataset.origen === "examen" || !session || session.examen;
@@ -2589,6 +2614,7 @@
       return;
     }
     if (a === "repetir-errores") {
+      if (!puedeEmpezarOtra()) return;
       const items = Object.keys(STATE.errores).map(id => itemPorId(id)).filter(Boolean);
       if (!items.length) return;
       session = { modo: "repaso", items: barajar(items), idx: 0, respuestas: {}, revisado: {}, flags: {}, inicio: Date.now(), examen: false, entregado: false };
