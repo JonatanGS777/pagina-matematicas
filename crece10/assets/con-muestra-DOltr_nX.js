@@ -1,0 +1,1 @@
+import{y as e}from"./index-DF8YPKwj.js";import{estadoDeMuestra as t,tareasDeMuestra as n}from"./datos-D-pTgg9J.js";function r(r=null){return e({perfil:{id:`muestra`,codigo:`10B-07`,nombre:`Adriana Rivera`,grupo:`10B`},estado:t(),tareas:n(),envio:`ok`,pendientes:0,sesion:r}),null}export{r as cargarDatosDeMuestra};

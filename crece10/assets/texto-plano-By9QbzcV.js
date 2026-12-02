@@ -1,0 +1,1 @@
+var e=/<(\/?)(strong|em|b|i|br)\s*\/?>/gi,t=t=>t.replace(e,` `).replace(/\s+/g,` `).trim();export{t as n,e as t};
