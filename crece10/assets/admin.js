@@ -10,6 +10,7 @@
  *   #/grupo/<id>/estudiantes     tabla por estudiante y acciones (PIN, desactivar, borrar)
  *   #/grupo/<id>/estudiante/<e>  detalle de un estudiante: evolución, destrezas, errores y actividad
  *   #/grupo/<id>/preguntas       preguntas más falladas y la opción incorrecta más elegida
+ *   #/grupo/<id>/tareas          tareas semanales del grupo y el avance de cada estudiante
  *   #/grupo/<id>/cuentas         crear cuentas en lote e imprimir tarjetas
  *
  * Seguridad: lee con la sesión del admin (RLS lo permite solo al rol admin).
@@ -139,7 +140,11 @@
       // Solo la parte de destrezas del estado guardado (el maestro puede leerla desde v1.4).
       try { estados = await todo(`/rest/v1/crece_estado?select=estudiante_id,destrezas:datos->destrezas&estudiante_id=in.(${ids})`); } catch (e) { estados = []; }
     }
-    const d = { grupo: g, est, intentos, examenes, estados, cargado: new Date() };
+    // Tareas semanales (v1.11). Si la tabla aún no existe, el panel sigue sin ellas.
+    let tareas = [], sinTareas = false;
+    try { tareas = await todo(`/rest/v1/crece_asignaciones?select=id,semana,tipo,objetivo,meta,nota,creado&grupo_id=eq.${id}&order=semana.desc,creado`); }
+    catch (e) { sinTareas = true; }
+    const d = { grupo: g, est, intentos, examenes, estados, tareas, sinTareas, cargado: new Date() };
     CACHE.set(id, d);
     return d;
   }
@@ -362,7 +367,7 @@
       <button class="btn btn-secondary btn-sm" data-action="actualizar">${CHIP_SYNC} Actualizar</button>
     </div>
     <nav class="admin-tabs" aria-label="Secciones del grupo">
-      ${t("resumen", "Resumen")}${t("estudiantes", "Estudiantes")}${t("preguntas", "Preguntas difíciles")}${t("cuentas", "Crear cuentas")}
+      ${t("resumen", "Resumen")}${t("estudiantes", "Estudiantes")}${t("preguntas", "Preguntas difíciles")}${t("tareas", "Tareas")}${t("cuentas", "Crear cuentas")}
     </nav>`;
   }
 
@@ -672,6 +677,13 @@
         </div>
       </article>
 
+      ${(d.tareas || []).filter(t => t.semana <= lunesDe(hoy())).length ? `<article class="card" style="margin-top:18px">
+        <h3>Tareas semanales</h3>
+        <table class="history"><thead><tr><th>Semana del</th><th>Tarea</th><th>Avance</th><th>Estado</th></tr></thead>
+        <tbody>${d.tareas.filter(t => t.semana <= lunesDe(hoy())).slice(0, 8).map(t => { const n = avanceTarea(t, xs), s = estadoTarea(n, t.meta);
+          return `<tr><td>${fechaCorta(t.semana)}</td><td>${t.meta} preguntas de ${esc(nombreTarea(t))}</td><td>${Math.min(n, t.meta)} de ${t.meta}</td><td><span class="chip ${s.k}">${s.t}</span></td></tr>`; }).join("")}</tbody></table>
+      </article>` : ""}
+
       <article class="card" style="margin-top:18px">
         <h3>Errores frecuentes</h3>
         ${errs.length ? `<p class="tiny">Las preguntas que más falla. La opción incorrecta que elige dice qué idea confunde.</p>
@@ -708,6 +720,118 @@
         ${xs.length > 15 ? `<p class="tiny" style="margin:10px 0 0">Las 15 más recientes de ${xs.length}.</p>` : ""}
       </article>`
       : `<div class="empty" style="margin-top:18px"><p style="margin:0">Todavía no ha practicado. Cuando conteste su primera pregunta, aquí aparecerán su evolución, sus destrezas y sus errores.</p></div>`}`;
+  }
+
+  /* ── Tareas semanales (v1.11) ──
+     Una tarea pide contestar `meta` preguntas de una ruta o de una destreza entre el
+     lunes y el domingo. El avance se cuenta con las respuestas de esa semana (sin las
+     del simulacro), igual que en la app del estudiante. */
+  const META_TAREA = [10, 15, 20, 30];
+  function sumarDias(fecha, n) { const x = new Date(fecha + "T12:00:00"); x.setDate(x.getDate() + n); return fechaLocal(x); }
+  function tareaValida(t) { return t.tipo === "ruta" ? !!MOD[t.objetivo] : DESTREZAS.some(x => x.id === t.objetivo); }
+  function nombreTarea(t) {
+    if (t.tipo === "ruta") return MOD[t.objetivo] ? `toda la ruta ${MOD[t.objetivo].corto}` : t.objetivo;
+    const x = DESTREZAS.find(y => y.id === t.objetivo);
+    return x ? `${x.t} (${MOD[x.modulo].corto})` : t.objetivo;
+  }
+  function avanceTarea(t, xs) {
+    const fin = sumarDias(t.semana, 6);
+    return xs.filter(i => i.fecha_local >= t.semana && i.fecha_local <= fin && i.modo !== "examen" &&
+      (t.tipo === "ruta" ? i.modulo === t.objetivo : destrezaDeId(i.item_id) === t.objetivo)).length;
+  }
+  function estadoTarea(n, meta) {
+    return n >= meta ? { t: "Completa", k: "verde" } : n ? { t: "En curso", k: "oro" } : { t: "Sin empezar", k: "gris" };
+  }
+  const semanaTxt = l => `${fechaCorta(l)} al ${fechaCorta(sumarDias(l, 6))}`;
+  function vTareas(d) {
+    const l0 = lunesDe(hoy()), l1 = sumarDias(l0, 7);
+    const activos = d.est.filter(e => e.activo);
+    if (d.sinTareas) {
+      return `${cabeceraGrupo(d, "tareas")}<div class="callout coral" style="margin-top:22px"><b>Las tareas todavía no están activadas</b><p style="margin:0">Falta crear la tabla de tareas en la base de datos (migración de la v1.11). Avísale al administrador.</p></div>`;
+    }
+    const opciones = MODS.map(m => `<optgroup label="${esc(m.nombre)}">
+        <option value="ruta:${m.id}">Toda la ruta ${esc(m.corto)}</option>
+        ${DESTREZAS.filter(x => x.modulo === m.id).map(x => `<option value="destreza:${x.id}">${esc(x.t)}</option>`).join("")}
+      </optgroup>`).join("");
+    const tarjeta = t => {
+      const filas = activos.map(e => ({ e, n: avanceTarea(t, d.intentos.filter(i => i.estudiante_id === e.id)) }))
+        .sort((a, b) => a.n - b.n || String(a.e.codigo).localeCompare(String(b.e.codigo)));
+      const completos = filas.filter(f => f.n >= t.meta).length;
+      const actual = t.semana === l0, futura = t.semana > l0;
+      return `<article class="card tarea-card" style="margin-top:14px">
+        <div class="tarea-cab">
+          <div style="flex:1;min-width:0">
+            <div class="q-meta" style="margin-bottom:4px">
+              <span class="chip ${actual ? "verde" : futura ? "oro" : ""}">${actual ? "Esta semana" : futura ? "Próxima semana" : "Terminada"}</span>
+              <span class="tiny">Semana del ${semanaTxt(t.semana)}</span>
+            </div>
+            <h3 style="margin:2px 0">${t.meta} preguntas de ${esc(nombreTarea(t))}</h3>
+            ${t.nota ? `<p class="tiny" style="margin:2px 0 0">Nota para el grupo: ${esc(t.nota)}</p>` : ""}
+          </div>
+          <div class="pregunta-tasa"><b>${completos} de ${activos.length}</b><span>${futura ? "aún no empieza" : "la completaron"}</span></div>
+        </div>
+        ${!tareaValida(t) ? `<p class="tiny" style="margin:8px 0 0">Esta ruta o destreza ya no existe en el banco: los estudiantes no la ven.</p>` : ""}
+        ${activos.length && !futura ? `<details style="margin-top:10px"><summary class="tiny">Ver el avance de cada estudiante</summary>
+          <div class="tabla-scroll"><table class="history"><thead><tr><th>Código</th><th>Nombre</th><th>Avance</th><th>Estado</th></tr></thead>
+          <tbody>${filas.map(f => { const s = estadoTarea(f.n, t.meta); return `<tr><td class="mono">${enlaceEst(d, f.e, f.e.codigo)}</td><td>${esc(f.e.nombre)}</td><td>${Math.min(f.n, t.meta)} de ${t.meta}</td><td><span class="chip ${s.k}">${s.t}</span></td></tr>`; }).join("")}</tbody></table></div>
+        </details>` : ""}
+        <div style="margin-top:10px;text-align:right"><button class="btn btn-ghost btn-sm peligro" data-action="borrar-tarea" data-id="${esc(t.id)}">Borrar tarea</button></div>
+      </article>`;
+    };
+    const vigentes = d.tareas.filter(t => t.semana >= l0).sort((a, b) => a.semana.localeCompare(b.semana));
+    const pasadas = d.tareas.filter(t => t.semana < l0);
+    return `${cabeceraGrupo(d, "tareas")}
+      <p class="lead" style="margin-top:18px">Ponle al grupo una meta para la semana. Los estudiantes la ven en «Tu ruta de hoy», con un botón para practicar y su avance. Cuenta lo que contesten de lunes a domingo (no cuenta el simulacro).</p>
+      <article class="card" style="margin-top:14px">
+        <h3>Nueva tarea</h3>
+        <form id="formTarea" class="tarea-form">
+          <label>Qué practicar
+            <select id="taObjetivo" required>${opciones}</select></label>
+          <label>Cuántas preguntas
+            <select id="taMeta">${META_TAREA.map(n => `<option value="${n}"${n === 10 ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+          <label>Semana
+            <select id="taSemana"><option value="${l0}">Esta semana (${semanaTxt(l0)})</option><option value="${l1}">Próxima semana (${semanaTxt(l1)})</option></select></label>
+          <label class="ancho"><span>Nota para el grupo <span class="tiny" style="font-weight:400">(opcional, sin datos de estudiantes)</span></span>
+            <input id="taNota" maxlength="200" placeholder="Por ejemplo: repasen antes de la prueba del viernes"></label>
+          <div class="ancho"><button class="btn btn-primary btn-sm" id="taBoton" type="submit">Asignar al grupo</button> <span id="taMsg" class="tiny" role="status"></span></div>
+        </form>
+      </article>
+      ${vigentes.length ? vigentes.map(tarjeta).join("") : `<div class="empty" style="margin-top:14px"><p style="margin:0">No hay tareas para esta semana ni para la próxima.</p></div>`}
+      ${pasadas.length ? `<h3 style="margin:26px 0 0">Semanas anteriores</h3>${pasadas.slice(0, 12).map(tarjeta).join("")}` : ""}`;
+  }
+  async function crearTarea(d) {
+    const msg = $("#taMsg"), b = $("#taBoton");
+    const [tipo, objetivo] = ($("#taObjetivo").value || "").split(":");
+    const nota = $("#taNota").value.trim().slice(0, 200);
+    const fila = { grupo_id: d.grupo.id, semana: $("#taSemana").value, tipo, objetivo, meta: Number($("#taMeta").value), nota: nota || null };
+    if (!tareaValida(fila) || !META_TAREA.includes(fila.meta)) { msg.textContent = "Revisa la tarea."; return; }
+    if (d.tareas.some(t => t.semana === fila.semana && t.tipo === tipo && t.objetivo === objetivo)
+      && !confirm("Ese grupo ya tiene esa misma tarea esa semana. ¿Crear otra igual?")) return;
+    b.disabled = true; msg.textContent = "Guardando…";
+    try {
+      const r = await api("/rest/v1/crece_asignaciones", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(fila) });
+      if (!r.ok) throw new Error("tarea");
+      CACHE.delete(d.grupo.id);
+      await render();
+      anunciar("Tarea asignada al grupo.");
+    } catch (e) {
+      if (e.message === "sesion") return vEntrar("Tu sesión venció. Entra de nuevo.");
+      b.disabled = false; msg.textContent = "No se pudo guardar. Revisa la conexión e intenta otra vez.";
+    }
+  }
+  async function borrarTarea(d, id) {
+    const t = d.tareas.find(x => x.id === id);
+    if (!t || !confirm(`¿Borrar la tarea «${t.meta} preguntas de ${nombreTarea(t)}»? Los estudiantes dejan de verla. Sus respuestas no se borran.`)) return;
+    try {
+      const r = await api(`/rest/v1/crece_asignaciones?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+      if (!r.ok) throw new Error("tarea");
+      CACHE.delete(d.grupo.id);
+      await render();
+      anunciar("Tarea borrada.");
+    } catch (e) {
+      if (e.message === "sesion") return vEntrar("Tu sesión venció. Entra de nuevo.");
+      alert("No se pudo borrar la tarea. Revisa la conexión.");
+    }
   }
 
   /* ── Preguntas difíciles ── */
@@ -882,7 +1006,8 @@
       todo("/rest/v1/crece_intentos?select=*&order=id"), todo("/rest/v1/crece_examenes?select=*&order=id"),
       todo("/rest/v1/crece_estado?select=*")
     ]);
-    descargar(`crece10-respaldo-${hoy()}.json`, JSON.stringify({ fecha: new Date().toISOString(), grupos, perfiles, intentos, examenes, estado }, null, 1), "application/json");
+    const asignaciones = await todo("/rest/v1/crece_asignaciones?select=*").catch(() => []);
+    descargar(`crece10-respaldo-${hoy()}.json`, JSON.stringify({ fecha: new Date().toISOString(), grupos, perfiles, intentos, examenes, estado, asignaciones }, null, 1), "application/json");
     anunciar("Respaldo descargado.");
   }
 
@@ -1139,9 +1264,9 @@
           activarGrafica();
           return;
         }
-        const t = ["resumen", "estudiantes", "preguntas", "cuentas"].includes(tab) ? tab : "resumen";
+        const t = ["resumen", "estudiantes", "preguntas", "tareas", "cuentas"].includes(tab) ? tab : "resumen";
         document.title = `${d.grupo.nombre} · Panel CRECE 10`;
-        const html = t === "resumen" ? vResumen(d) : t === "estudiantes" ? vEstudiantes(d) : t === "preguntas" ? vPreguntas(d) : vCuentas(d);
+        const html = t === "resumen" ? vResumen(d) : t === "estudiantes" ? vEstudiantes(d) : t === "preguntas" ? vPreguntas(d) : t === "tareas" ? vTareas(d) : vCuentas(d);
         $("#vista").innerHTML = `<section class="section"><div class="wrap${t === "estudiantes" ? " ancho" : ""}">${html}</div></section>`;
         if (t === "resumen") activarGrafica();
       } else {
@@ -1166,6 +1291,7 @@
     if (e.target.id === "formMaestro") { e.preventDefault(); crearMaestro(); }
     if (e.target.id === "formClave") { e.preventDefault(); guardarClave(); }
     if (e.target.id === "formLista") { e.preventDefault(); }
+    if (e.target.id === "formTarea") { e.preventDefault(); const d = CACHE.get(grupoActual()); if (d) crearTarea(d); }
   });
 
   document.addEventListener("click", e => {
@@ -1188,6 +1314,7 @@
     if (a === "actualizar" && d) { CACHE.delete(d.grupo.id); render(); return; }
     if (a === "ordenar") { const c = el.dataset.col; orden = { col: c, dir: orden.col === c ? -orden.dir : 1 }; render(); return; }
     if (a === "csv-estudiantes" && d) { csvEstudiantes(d); return; }
+    if (a === "borrar-tarea" && d) { borrarTarea(d, el.dataset.id); return; }
     if (a === "revisar-lista" && d) { revisarLista(d); return; }
     if (a === "crear-cuentas" && d) { crearCuentas(d); return; }
     if (a === "imprimir-creadas" && ultimasCreadas) { imprimirTarjetas(ultimasCreadas.filas.filter(x => x.ok), d && d.grupo.nombre); return; }

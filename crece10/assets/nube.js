@@ -260,6 +260,12 @@
     return r.ok && Array.isArray(r.cuerpo) && r.cuerpo[0] ? r.cuerpo[0] : null;
   }
 
+  // Tareas semanales del grupo (v1.11). RLS: el estudiante solo lee las de su grupo.
+  async function traerAsignaciones(desde) {
+    const r = await api(`/rest/v1/crece_asignaciones?select=id,semana,tipo,objetivo,meta,nota&semana=gte.${encodeURIComponent(desde)}&order=semana,creado`, { method: "GET" });
+    return r.ok && Array.isArray(r.cuerpo) ? r.cuerpo : null;
+  }
+
   if (activa) {
     window.addEventListener("online", () => enviar());
     window.addEventListener("offline", () => fijarEstado("sinconexion"));
@@ -272,7 +278,7 @@
     activa,
     usuario,
     sufijo: () => (sesion && sesion.id ? ":" + sesion.id : ""),
-    entrar, salir, enviar, traerEstado,
+    entrar, salir, enviar, traerEstado, traerAsignaciones,
     encolarIntento, encolarExamen, guardarEstado,
     pendientes,
     estado: () => estado,
