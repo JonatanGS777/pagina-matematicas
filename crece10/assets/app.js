@@ -2773,6 +2773,51 @@
   // En vez de tocar cada ítem, se envuelve al pintarse: <span class="par">∥</span>.
   // Se omiten las figuras SVG (un <span> no es válido ahí) y los campos de texto.
   const PAR = "∥";
+  /* Matrices (v1.13). El banco y las plantillas las escriben como texto, «[[2, −5], [−1, 3]]».
+     Aquí se dibujan con corchetes y filas alineadas; el lector de pantalla oye
+     «matriz de 2 por 2, fila 1: 2, −5; fila 2: −1, 3». La voz (paraVoz) sigue
+     leyendo el texto original. */
+  const RE_MATRIZ = /\[\[[^\[\]]+\](?:,\s*\[[^\[\]]+\])*\]/g;
+  function nodoMatriz(txt) {
+    const filas = (txt.slice(1, -1).match(/\[[^\[\]]+\]/g) || []).map(f => f.slice(1, -1).split(",").map(x => x.trim()));
+    const cols = filas.length ? filas[0].length : 0;
+    if (!cols || filas.some(f => f.length !== cols || f.some(x => !x))) return null;
+    const m = document.createElement("span");
+    m.className = "matriz";
+    m.setAttribute("role", "math");
+    m.setAttribute("aria-label", `matriz de ${filas.length} por ${cols}, ${filas.map((f, i) => `fila ${i + 1}: ${f.join(", ")}`).join("; ")}`);
+    m.style.setProperty("--cols", cols);
+    filas.forEach(f => f.forEach(x => { const c = document.createElement("span"); c.setAttribute("aria-hidden", "true"); c.textContent = x; m.appendChild(c); }));
+    return m;
+  }
+  function marcarMatrices(raiz) {
+    if (!raiz || !raiz.ownerDocument) return;
+    const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        if (n.nodeValue.indexOf("[[") === -1) return NodeFilter.FILTER_REJECT;
+        const p = n.parentNode;
+        if (!p || (p.closest && p.closest(".matriz, svg, textarea, script, style, option, input"))) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const nodos = [];
+    while (w.nextNode()) nodos.push(w.currentNode);
+    nodos.forEach(n => {
+      const t = n.nodeValue;
+      const frag = document.createDocumentFragment();
+      let ult = 0, hubo = false;
+      t.replace(RE_MATRIZ, (m, pos) => {
+        const nodo = nodoMatriz(m);
+        if (!nodo) return m;
+        if (pos > ult) frag.appendChild(document.createTextNode(t.slice(ult, pos)));
+        frag.appendChild(nodo); ult = pos + m.length; hubo = true;
+        return m;
+      });
+      if (!hubo) return;
+      if (ult < t.length) frag.appendChild(document.createTextNode(t.slice(ult)));
+      n.parentNode.replaceChild(frag, n);
+    });
+  }
   function marcarParalelas(raiz) {
     if (!raiz || !raiz.ownerDocument) return;
     const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, {
@@ -2803,11 +2848,11 @@
   function vigilarParalelas() {
     const v = $("#vista");
     if (!v || !("MutationObserver" in window)) return;
-    marcarParalelas(v);
+    marcarParalelas(v); marcarMatrices(v);
     new MutationObserver(cambios => {
       cambios.forEach(c => c.addedNodes.forEach(n => {
-        if (n.nodeType === 1) marcarParalelas(n);
-        else if (n.nodeType === 3 && n.parentNode) marcarParalelas(n.parentNode);
+        if (n.nodeType === 1) { marcarParalelas(n); marcarMatrices(n); }
+        else if (n.nodeType === 3 && n.parentNode) { marcarParalelas(n.parentNode); marcarMatrices(n.parentNode); }
       }));
     }).observe(v, { childList: true, subtree: true });
   }

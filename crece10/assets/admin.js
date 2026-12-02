@@ -425,8 +425,8 @@
         <p class="tiny">Últimas 10 semanas, de lunes a domingo. Pasa el cursor o el dedo por un punto para ver el detalle.</p>
         ${graficaSemanas(semanas)}
         <details style="margin-top:10px"><summary class="tiny">Ver como tabla</summary>
-          <table class="history"><thead><tr><th>Semana del</th><th>Precisión</th><th>Respuestas</th><th>Estudiantes</th></tr></thead>
-          <tbody>${semanas.map(s => `<tr><td>${fechaCorta(s.lunes)}</td><td>${s.pct == null ? "—" : s.pct + "%"}</td><td>${s.n}</td><td>${s.est}</td></tr>`).join("")}</tbody></table>
+          <div class="tabla-scroll"><table class="history"><thead><tr><th>Semana del</th><th>Precisión</th><th>Respuestas</th><th>Estudiantes</th></tr></thead>
+          <tbody>${semanas.map(s => `<tr><td>${fechaCorta(s.lunes)}</td><td>${s.pct == null ? "—" : s.pct + "%"}</td><td>${s.n}</td><td>${s.est}</td></tr>`).join("")}</tbody></table></div>
         </details>
       </article>
 
@@ -490,7 +490,7 @@
     return `<div class="grafica" id="grafSemanas">
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Precisión semanal ${deUno ? "del estudiante" : "del grupo"} en las últimas ${ss.length} semanas">
         ${[0, 25, 50, 75, 100].map(v => `<line class="g-rejilla" x1="${mi}" x2="${W - md}" y1="${y(v)}" y2="${y(v)}"/><text class="g-eje" x="${mi - 8}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`).join("")}
-        ${pts.map(p => `<text class="g-eje" x="${p.cx}" y="${H - 8}" text-anchor="middle">${fechaCorta(p.s.lunes)}</text>`).join("")}
+        ${pts.map(p => `<text class="g-eje g-x${(ss.length - 1 - p.i) % 2 ? " impar" : ""}" x="${p.cx}" y="${H - 8}" text-anchor="middle">${fechaCorta(p.s.lunes)}</text>`).join("")}
         <path class="g-linea" d="${d}"/>
         ${pts.filter(p => p.cy != null).map(p => `<circle class="g-punto" cx="${p.cx}" cy="${p.cy}" r="4.5"/>`).join("")}
         ${ultimo ? `<text class="g-etiqueta" x="${ultimo.cx - 10}" y="${ultimo.s.pct > 85 ? ultimo.cy + 20 : ultimo.cy - 12}" text-anchor="end">${ultimo.s.pct}%</text>` : ""}
@@ -574,7 +574,7 @@
   /* ── Detalle de un estudiante (v1.10) ──
      Todo sale de los datos del grupo que ya están cargados: el maestro ve aquí lo
      mismo que ya podía leer (RLS), ordenado para saber en qué ayudar. */
-  const enlaceEst = (d, e, texto) => `<a href="#/grupo/${d.grupo.id}/estudiante/${e.id}">${esc(texto)}</a>`;
+  const enlaceEst = (d, e, texto) => `<a class="est-link" href="#/grupo/${d.grupo.id}/estudiante/${e.id}">${esc(texto)}</a>`;
   const MODOS_TXT = { practica: "Práctica", diagnostico: "Diagnóstico", examen: "Simulacro", repaso: "Repaso" };
   function rachaSemanas(xs) {
     const sem = new Set(xs.map(i => lunesDe(i.fecha_local)));
@@ -640,8 +640,8 @@
         <p class="tiny">Últimas 10 semanas, de lunes a domingo. Acierto = 1; con ayuda = 0.5.</p>
         ${graficaSemanas(semanas, true)}
         <details style="margin-top:10px"><summary class="tiny">Ver como tabla</summary>
-          <table class="history"><thead><tr><th>Semana del</th><th>Precisión</th><th>Respuestas</th></tr></thead>
-          <tbody>${semanas.map(s => `<tr><td>${fechaCorta(s.lunes)}</td><td>${s.pct == null ? "—" : s.pct + "%"}</td><td>${s.n}</td></tr>`).join("")}</tbody></table>
+          <div class="tabla-scroll"><table class="history"><thead><tr><th>Semana del</th><th>Precisión</th><th>Respuestas</th></tr></thead>
+          <tbody>${semanas.map(s => `<tr><td>${fechaCorta(s.lunes)}</td><td>${s.pct == null ? "—" : s.pct + "%"}</td><td>${s.n}</td></tr>`).join("")}</tbody></table></div>
         </details>
       </article>
 
@@ -649,11 +649,11 @@
         <article class="card">
           <h3>Diagnóstico y simulacros</h3>
           ${pDiag == null && !exs.length ? `<p class="tiny" style="margin:0">Todavía no tiene diagnóstico ni simulacros.</p>` : `
-          <table class="history"><thead><tr><th>Fecha</th><th>Prueba</th><th>Resultado</th><th>Nivel aprox.</th></tr></thead>
+          <div class="tabla-scroll"><table class="history"><thead><tr><th>Fecha</th><th>Prueba</th><th>Resultado</th><th>Nivel aprox.</th></tr></thead>
           <tbody>
             ${pDiag == null ? "" : `<tr><td>${fechaCorta(diag[0].fecha_local)}</td><td>Diagnóstico</td><td>${pDiag}%</td><td>${nivel(pDiag)}</td></tr>`}
             ${exs.map(x => { const p = pct(x.correctas, x.total); return `<tr><td>${fechaCorta(x.fecha_local)}</td><td>Simulacro</td><td>${p}% <span class="tiny">(${x.correctas} de ${x.total}, ${x.minutos} min)</span></td><td>${nivel(p)}</td></tr>`; }).join("")}
-          </tbody></table>
+          </tbody></table></div>
           ${pDiag != null && r.ultimoEx != null ? `<p class="tiny" style="margin:10px 0 0">Del diagnóstico al último simulacro: <b>${r.ultimoEx - pDiag >= 0 ? "+" : ""}${r.ultimoEx - pDiag} puntos</b>.</p>` : ""}`}
           <p class="tiny" style="margin:10px 0 0">El nivel es una referencia propia (40, 65 y 85 %): el DEPR no publica los puntos de corte.</p>
         </article>
@@ -682,9 +682,9 @@
 
       ${(d.tareas || []).filter(t => t.semana <= lunesDe(hoy())).length ? `<article class="card" style="margin-top:18px">
         <h3>Tareas semanales</h3>
-        <table class="history"><thead><tr><th>Semana del</th><th>Tarea</th><th>Avance</th><th>Estado</th></tr></thead>
+        <div class="tabla-scroll"><table class="history"><thead><tr><th>Semana del</th><th>Tarea</th><th>Avance</th><th>Estado</th></tr></thead>
         <tbody>${d.tareas.filter(t => t.semana <= lunesDe(hoy())).slice(0, 8).map(t => { const n = avanceTarea(t, xs), s = estadoTarea(n, t.meta);
-          return `<tr><td>${fechaCorta(t.semana)}</td><td>${t.meta} preguntas de ${esc(nombreTarea(t))}</td><td>${Math.min(n, t.meta)} de ${t.meta}</td><td><span class="chip ${s.k}">${s.t}</span></td></tr>`; }).join("")}</tbody></table>
+          return `<tr><td>${fechaCorta(t.semana)}</td><td>${t.meta} preguntas de ${esc(nombreTarea(t))}</td><td>${Math.min(n, t.meta)} de ${t.meta}</td><td><span class="chip ${s.k}">${s.t}</span></td></tr>`; }).join("")}</tbody></table></div>
       </article>` : ""}
 
       <article class="card" style="margin-top:18px">

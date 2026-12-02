@@ -8,10 +8,13 @@
 .admin .top-actions[hidden], .admin .solo-admin[hidden] { display: none !important; }
 .admin .top-actions .btn { padding: 6px 10px; }
 .quien { margin-right: 6px; color: var(--tinta-3); white-space: nowrap; }
-@media (max-width: 900px) { .quien { display: none; } }
-@media (max-width: 620px) {
-  .admin .topbar-inner { flex-wrap: wrap; height: auto; padding: 10px 0; }
-  .admin .top-actions { width: 100%; justify-content: flex-start; margin-left: 0; }
+@media (max-width: 900px) {
+  .quien { display: none; }
+  /* v1.13: el menú del panel pasa a una sola fila que se desliza, debajo de la marca. */
+  .admin .topbar-inner { flex-wrap: wrap; height: auto; padding: 10px 0 6px; gap: 6px; }
+  .admin .top-actions { width: 100%; justify-content: flex-start; margin-left: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .admin .top-actions::-webkit-scrollbar { display: none; }
+  .admin .top-actions .btn { flex: none; }
 }
 
 /* ── Maestros ── */
@@ -22,8 +25,8 @@
 .maestro-cab { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
 .maestro-estado { display: flex; gap: 6px; flex-wrap: wrap; }
 .casillas { display: flex; flex-wrap: wrap; gap: 8px 14px; }
-.casillas label { display: inline-flex; align-items: center; gap: 6px; font-size: .92rem; cursor: pointer; }
-.casillas input { width: 16px; height: 16px; accent-color: var(--verde); }
+.casillas label { display: inline-flex; align-items: center; gap: 8px; font-size: .92rem; cursor: pointer; min-height: 32px; }
+.casillas input { width: 24px; height: 24px; margin: 0; accent-color: var(--verde); }
 .mono { font-family: var(--fuente-mono); }
 .wrap.ancho { width: min(1400px, calc(100% - 40px)); }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
@@ -70,10 +73,10 @@
 .admin-tabla td.num, .admin-tabla th[title] { text-align: center; }
 .admin-tabla tr.inactivo td { color: var(--tinta-3); }
 .admin-tabla td.acciones { white-space: nowrap; padding-top: 4px; padding-bottom: 4px; }
-.admin-tabla td.acciones .btn { display: flex; width: 100%; justify-content: flex-start; padding: 2px 6px; font-size: .76rem; min-height: 0; }
+.admin-tabla td.acciones .btn { display: flex; width: 100%; justify-content: flex-start; padding: 4px 8px; font-size: .78rem; min-height: 26px; }
 .admin-tabla td.alertas-celda { min-width: 150px; }
-.admin-tabla .chip { white-space: nowrap; display: inline-block; margin: 2px 0; font-size: .64rem; letter-spacing: .03em; }
-.th-orden { all: unset; cursor: pointer; font-weight: 700; font-size: .8rem; white-space: nowrap; }
+.admin-tabla .chip { white-space: nowrap; display: inline-block; margin: 2px 0; font-size: .7rem; letter-spacing: .03em; }
+.th-orden { all: unset; cursor: pointer; font-weight: 700; font-size: .8rem; white-space: nowrap; display: inline-block; padding: 5px 0; min-width: 24px; text-align: center; }
 .th-orden:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
 .peligro { color: var(--coral) !important; }
 
@@ -152,7 +155,7 @@
 @media (max-width: 620px) {
   .dz-fila-grupo { flex-wrap: wrap; }
   .dz-fila-grupo .name { flex-basis: 100%; }
-  .dz-fila-grupo .pct { min-width: 0; }
+  .dz-fila-grupo .pct { min-width: 0; white-space: normal; text-align: left; }
 }
 
 /* Tabla de estudiantes (v1.6.2): cabe en 1280 px con las columnas Base y Destrezas.
@@ -173,10 +176,32 @@
 .est-error:first-of-type { border-top: 0; }
 
 /* ── Tareas semanales (v1.11) ── */
-.tarea-form { display: grid; grid-template-columns: 2fr 1fr 1.4fr; gap: 12px 16px; margin-top: 10px; }
-.tarea-form label { display: flex; flex-direction: column; gap: 6px; font-size: .88rem; font-weight: 600; }
-.tarea-form select, .tarea-form input { font: inherit; font-weight: 400; padding: 9px 10px; border: 1px solid var(--linea); border-radius: 10px; background: #fff; color: inherit; min-width: 0; }
+.tarea-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px 16px; margin-top: 10px; }
+.tarea-form label { min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: .88rem; font-weight: 600; }
+.tarea-form select, .tarea-form input { width: 100%; font: inherit; font-weight: 400; padding: 9px 10px; border: 1px solid var(--linea); border-radius: 10px; background: #fff; color: inherit; min-width: 0; }
 .tarea-form .ancho { grid-column: 1 / -1; }
 .tarea-cab { display: flex; gap: 16px; align-items: flex-start; }
-@media (max-width: 720px) { .tarea-form { grid-template-columns: 1fr; } .tarea-cab { flex-direction: column; } }
+@media (max-width: 720px) { .tarea-form { grid-template-columns: minmax(0, 1fr); } .tarea-cab { flex-direction: column; } }
 .tarea-card .pregunta-tasa b { color: var(--verde); }
+
+/* ── v1.13: diseño adaptable y accesibilidad del panel ── */
+.est-link { display: inline-block; padding: 3px 0; }
+.admin-head a.tiny, .est-cab > a.tiny { display: inline-block; padding: 4px 0; }
+#vista p b { overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  /* Pestañas del grupo: en dos líneas en vez de cortarse. */
+  .admin-tabs { flex-wrap: wrap; overflow-x: visible; }
+  /* Gráfica: letra legible al encogerse y un rótulo de fecha sí y otro no. */
+  .g-eje { font-size: 22px; }
+  .g-etiqueta { font-size: 24px; }
+  .g-x.impar { display: none; }
+}
+@media (max-width: 760px) {
+  /* Safari en iPhone no amplía la pantalla al tocar un campo de 16 px o más. */
+  .admin input, .admin select, .admin textarea { font-size: 16px; }
+  /* estilos.css oculta la 2.ª columna de las tablas en celular (para la app); en el
+     panel esa columna lleva datos (prueba, nombre, modo): se muestra y la tabla se desliza. */
+  .admin .history th:nth-child(2), .admin .history td:nth-child(2) { display: table-cell; }
+}
+/* Tablet: las tarjetas en pareja (resumen y detalle) van una debajo de otra. */
+@media (max-width: 1000px) { .admin .grid-2 { grid-template-columns: minmax(0, 1fr); } }
