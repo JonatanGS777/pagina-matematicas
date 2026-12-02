@@ -115,18 +115,24 @@
     const xs = STATE.intentos.slice(-200);
     return { pct: xs.length ? pct(xs.reduce((s, i) => s + valorIntento(i), 0), xs.length) : 0, n: xs.length };
   }
+  // Racha semanal (v1.9): semanas seguidas, de lunes a domingo, con al menos una
+  // respuesta. La de días castigaba los fines de semana y los días sin equipo en
+  // la escuela. La semana en curso no rompe la racha mientras no termine.
+  function lunesDe(d) {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+    return x;
+  }
   function racha() {
-    const dias = new Set(STATE.intentos.map(i => i.fecha));
-    let d = new Date();
-    const key0 = fechaLocal(d);
-    if (!dias.has(key0)) d.setDate(d.getDate() - 1);
+    const semanas = new Set();
+    STATE.intentos.forEach(i => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(i.fecha || "");
+      if (m) semanas.add(fechaLocal(lunesDe(new Date(+m[1], +m[2] - 1, +m[3]))));
+    });
+    const d = lunesDe(new Date());
+    if (!semanas.has(fechaLocal(d))) d.setDate(d.getDate() - 7);
     let n = 0;
-    for (;;) {
-      const key = fechaLocal(d);
-      if (!dias.has(key)) break;
-      n++; d.setDate(d.getDate() - 1);
-      if (n > 365) break;
-    }
+    while (semanas.has(fechaLocal(d)) && n < 104) { n++; d.setDate(d.getDate() - 7); }
     return n;
   }
   function mejorExamen() {
@@ -174,12 +180,13 @@
     const orden = (sugerirBase() ? MODS : RUTAS).flatMap(m => (m.destrezas || []).map(d => DZ[d.id]));
     return orden.find(d => estadoDz(d.id).nivel < 3) || orden.find(d => estadoDz(d.id).nivel < 4) || null;
   }
-  // 4 ítems de la destreza: los fijos barajados más variantes nuevas de sus plantillas.
+  // 4 ítems de la destreza: primero hasta 2 del cuaderno de errores (banco
+  // adaptativo, v1.9) y el resto entre los fijos barajados y variantes nuevas.
   function muestraDestreza(id) {
     const fijos = barajar(BANCO.filter(i => destrezaDe(i) === id));
     const plantillas = GEN ? GEN.claves.filter(k => destrezaDe(GEN.generar(k, 1)) === id) : [];
     const variantes = plantillas.map(k => GEN.generar(k, Math.floor(Math.random() * 2147483647))).filter(Boolean);
-    let out = barajar(fijos.concat(variantes)).slice(0, RONDA);
+    let out = conFallados(fijos.concat(variantes), RONDA, i => destrezaDe(i) === id);
     for (let i = 0; out.length < RONDA && plantillas.length && i < 20; i++) {
       const v = GEN.generar(plantillas[i % plantillas.length], Math.floor(Math.random() * 2147483647));
       if (v && !out.some(x => x.id === v.id)) out.push(v);
@@ -203,6 +210,7 @@
   }
   function iniciarDestreza(id) {
     if (!DZ[id]) return;
+    if (!puedeEmpezarOtra()) return;
     const items = muestraDestreza(id);
     if (!items.length) return;
     session = {
@@ -271,6 +279,7 @@
     return barajar(out);
   }
   function iniciarCuestionario(mod) {
+    if (!puedeEmpezarOtra()) return;
     const items = muestraCuestionario(mod);
     if (!items.length) return;
     const iniciales = {};
@@ -420,12 +429,34 @@
     for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; }
     return x;
   }
-  // El banco fijo más una variante nueva de cada plantilla de la ruta.
-  function muestraModulo(mod, n) {
-    const xs = BANCO.filter(i => i.modulo === mod).concat(variantes(mod));
-    return barajar(xs).slice(0, Math.min(n, xs.length));
+  /* Banco adaptativo (v1.9). En la práctica y en las rondas de destreza, hasta la
+     mitad de los ítems sale del cuaderno de errores (STATE.errores) del mismo
+     alcance: primero los que no se fallaron hoy (repaso espaciado; los de hoy ya
+     se vieron con su explicación) y, entre ellos, los más fallados. El resto se
+     completa al azar. El diagnóstico, el cuestionario y el simulacro no se
+     adaptan: miden, y deben seguir siendo una muestra al azar. Las variantes de
+     plantilla falladas vuelven con los mismos números (itemPorId las rehace). */
+  function fallados(cabe) {
+    const h = hoy();
+    return Object.keys(STATE.errores)
+      .map(id => ({ it: itemPorId(id), e: STATE.errores[id] }))
+      .filter(x => x.it && cabe(x.it))
+      .sort((a, b) => ((a.e.ultima === h) - (b.e.ultima === h)) || (b.e.veces - a.e.veces) || (Math.random() - 0.5))
+      .map(x => x.it);
   }
-  function muestraMezcla(n, excluirAbiertas) {
+  function conFallados(pool, n, cabe) {
+    const prim = fallados(cabe).slice(0, Math.ceil(n / 2));
+    const ids = new Set(prim.map(i => i.id));
+    const resto = barajar(pool.filter(i => !ids.has(i.id))).slice(0, Math.max(0, n - prim.length));
+    return barajar(prim.concat(resto));
+  }
+  // El banco fijo más una variante nueva de cada plantilla de la ruta.
+  function muestraModulo(mod, n, adaptar) {
+    const xs = BANCO.filter(i => i.modulo === mod).concat(variantes(mod));
+    n = Math.min(n, xs.length);
+    return adaptar ? conFallados(xs, n, i => i.modulo === mod) : barajar(xs).slice(0, n);
+  }
+  function muestraMezcla(n, excluirAbiertas, adaptar) {
     // M6 (numeración, álgebra y probabilidad) = 12 de 56 puntos ≈ 21 %: 18 / 84.
     const pesos = { M1: 10, M2: 16, M3: 14, M4: 12, M5: 14, M6: 18 };
     const total = Object.values(pesos).reduce((a, b) => a + b, 0);
@@ -440,7 +471,10 @@
     let pool = BANCO.concat(variantes()).filter(i => !esBase(i.modulo) && !(excluirAbiertas && i.tipo === "abierta"));
     const out = [];
     RUTAS.forEach(m => {
-      const xs = barajar(pool.filter(i => i.modulo === m.id)).slice(0, cuotas[m.id]);
+      const deRuta = pool.filter(i => i.modulo === m.id);
+      const xs = adaptar
+        ? conFallados(deRuta, cuotas[m.id], i => i.modulo === m.id && !(excluirAbiertas && i.tipo === "abierta"))
+        : barajar(deRuta).slice(0, cuotas[m.id]);
       out.push(...xs);
     });
     if (out.length < n) {
@@ -501,6 +535,25 @@
   }
   function sesionAbierta() {
     return session && !session.examen && !session.terminado ? session : null;
+  }
+  // Hay una sola sesión a la vez. Empezar otra cosa con un simulacro sin entregar
+  // lo borraría sin guardar nada (sus respuestas se registran al entregar), así
+  // que se pregunta antes. Cancelar lleva de vuelta al simulacro.
+  function simulacroEnCurso() {
+    return session && session.examen && !session.entregado ? session : null;
+  }
+  function puedeEmpezarOtra() {
+    const s = simulacroEnCurso();
+    if (!s) return true;
+    const hechas = Object.values(s.respuestas).filter(r => r !== "" && r != null).length;
+    const abandonar = confirm(`Tienes un simulacro en curso (${hechas} de ${s.items.length} contestadas). ` +
+      `Si empiezas otra práctica, ese simulacro se pierde y no se guarda.\n\n` +
+      `Aceptar: abandonar el simulacro.\nCancelar: volver al simulacro.`);
+    if (!abandonar) { ir("#/simulacro/sesion"); return false; }
+    detenerReloj();
+    borrarSesion();
+    session = null;
+    return true;
   }
 
   /* ===================== Cuenta de la escuela ===================== */
@@ -705,9 +758,8 @@
       window.scrollTo(0, 0);
       return;
     }
-    if (session && session.examen && !session.entregado && !["simulacro"].includes(r)) {
-      // Salir de un examen en curso: se conserva la sesión, pero se avisa.
-    }
+    // Salir de un simulacro en curso conserva la sesión: Inicio, Practica y
+    // Simulacro muestran el aviso, y empezar otra cosa pide confirmar.
     if (r === "inicio") { document.title = "CRECE 10 · Matemáticas — Práctica guiada"; vInicio(); }
     else if (r === "aprende") { document.title = "Aprende · CRECE 10"; vAprende(); }
     else if (r === "modulo") { document.title = (MOD[partes[1]] ? MOD[partes[1]].nombre + " · " : "") + "CRECE 10"; vModulo(partes[1], partes[2]); }
@@ -752,7 +804,9 @@
             <h1>Geometría que se entiende.<br><em>Práctica que se queda.</em></h1>
             <p class="lead">Un plan de práctica independiente para prepararte para la prueba CRECE, aunque tu maestro no esté en el salón. Explicaciones claras, figuras, pistas y un registro de lo que ya dominas.</p>
             <div class="btn-row">
-              <a class="btn btn-primary btn-lg" href="#/practica">Empezar a practicar ${ICON.arrow}</a>
+              ${STATE.diagnostico || hechos
+                ? `<a class="btn btn-primary btn-lg" href="#/practica">Empezar a practicar ${ICON.arrow}</a>`
+                : `<button class="btn btn-primary btn-lg" data-action="iniciar-diagnostico">Empezar con el diagnóstico ${ICON.arrow}</button>`}
               <a class="btn btn-secondary btn-lg" href="#/aprende">Ver las rutas</a>
             </div>
             <div class="hero-note">
@@ -779,7 +833,7 @@
             </div>
             <div class="route-step">
               <span class="route-num">3</span>
-              <div><b>Mide tu progreso</b><span>Un simulacro de 25 ítems cuando completes dos rutas.</span></div>
+              <div><b>Mide tu progreso</b><span>Cuando lleves dos rutas trabajadas, haz un simulacro de 25 ítems.</span></div>
             </div>
             <div class="route-foot">
               <span class="chip ${recDom.n ? "verde" : "oro"}">${recDom.n ? recDom.pct + "% en " + esc(rec.corto) : "Sin diagnóstico"}</span>
@@ -792,7 +846,7 @@
           <div class="stat-strip">
             <div class="stat"><b>${g.pct}%</b><span>Precisión (${g.n} intentos)</span></div>
             <div class="stat"><b>${hechos}</b><span>Ítems resueltos</span></div>
-            <div class="stat"><b>${racha()}</b><span>Días seguidos</span></div>
+            <div class="stat"><b>${racha()}</b><span>Semanas seguidas con práctica</span></div>
             <div class="stat"><b>${mejor == null ? "—" : mejor + "%"}</b><span>Mejor simulacro</span></div>
           </div>
         </div>
@@ -1106,7 +1160,7 @@
           <span class="eyebrow">Practica</span>
           <h1>Una sesión corta, con retroalimentación</h1>
           <p class="lead">Elige una ruta o mezcla todo. Cada respuesta te explica el porqué y te dice cuál error evitar.</p>
-          ${sesionAbierta() ? `<div style="max-width:560px">${avisoSesionPendiente()}</div>` : ""}
+          ${sesionAbierta() || simulacroEnCurso() ? `<div style="max-width:560px">${avisoSesionPendiente()}</div>` : ""}
 
           <div class="setup" style="margin-top:32px">
             <div>
@@ -1150,6 +1204,7 @@
   }
 
   function iniciarPractica(mod, n, modo) {
+    if (!puedeEmpezarOtra()) return;
     n = Number(n) || 10;
     let items;
     if (mod === "errores") {
@@ -1157,9 +1212,9 @@
       if (!items.length) { anunciar("No hay errores pendientes."); return; }
       items = barajar(items);
     } else if (mod === "mix") {
-      items = muestraMezcla(n, false);
+      items = muestraMezcla(n, false, true);
     } else {
-      items = muestraModulo(mod, n);
+      items = muestraModulo(mod, n, true);
     }
     if (!items.length) return;
     session = {
@@ -1170,6 +1225,7 @@
   }
 
   function iniciarDiagnostico() {
+    if (!puedeEmpezarOtra()) return;
     const items = [];
     RUTAS.forEach(m => items.push(...muestraModulo(m.id, 2)));
     session = { modo: "diagnostico", items: barajar(items), idx: 0, respuestas: {}, revisado: {}, flags: {}, inicio: Date.now(), examen: false, entregado: false };
@@ -2050,7 +2106,7 @@
           <div class="stat-strip" style="margin-top:28px">
             <div class="stat"><b>${g.pct}%</b><span>Precisión global</span></div>
             <div class="stat"><b>${STATE.intentos.length}</b><span>Ítems resueltos</span></div>
-            <div class="stat"><b>${racha()}</b><span>Días seguidos</span></div>
+            <div class="stat"><b>${racha()}</b><span>Semanas seguidas con práctica</span></div>
             <div class="stat"><b>${errores.length}</b><span>Errores pendientes</span></div>
           </div>
 
@@ -2577,6 +2633,7 @@
     if (a === "entregar") { entregarExamen(false); return; }
 
     if (a === "repetir-fallos") {
+      if (!puedeEmpezarOtra()) return;
       // Tras un simulacro, los fallos están en STATE.ultimoExamen (la sesión del
       // examen no usa «revisado»). Así funciona también después de recargar.
       const deExamen = el.dataset.origen === "examen" || !session || session.examen;
@@ -2589,6 +2646,7 @@
       return;
     }
     if (a === "repetir-errores") {
+      if (!puedeEmpezarOtra()) return;
       const items = Object.keys(STATE.errores).map(id => itemPorId(id)).filter(Boolean);
       if (!items.length) return;
       session = { modo: "repaso", items: barajar(items), idx: 0, respuestas: {}, revisado: {}, flags: {}, inicio: Date.now(), examen: false, entregado: false };
