@@ -816,3 +816,16 @@ body.sin-sesion .top-actions { margin-left: auto; }
 .video-pie { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 6px; font-size: .84rem; }
 .video-pie a { color: var(--verde-oscuro); font-weight: 600; }
 .formula .videos { margin-top: 8px; }
+
+/* ── Tareas semanales del maestro (v1.11) ── */
+.tareas-semana { margin: 6px 0 14px; padding: 12px 14px; border: 1px solid var(--linea); border-left: 4px solid var(--verde); border-radius: 12px; background: var(--papel-2, #f6f1e7); }
+.tareas-titulo { margin: 0 0 6px; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--tinta-2); }
+.tarea { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--linea-2); }
+.tarea:first-of-type { border-top: 0; }
+.tarea-texto { flex: 1; min-width: 0; }
+.tarea-texto b { display: block; font-size: .95rem; }
+.tarea-nota { display: block; font-size: .84rem; color: var(--tinta-2); margin-top: 2px; }
+.tarea-avance { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.tarea-avance span { font-size: .8rem; color: var(--tinta-2); white-space: nowrap; }
+.tarea .btn, .tarea .chip { flex-shrink: 0; }
+@media (max-width: 420px) { .tarea { flex-wrap: wrap; } }

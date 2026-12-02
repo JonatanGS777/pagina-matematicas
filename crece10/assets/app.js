@@ -174,6 +174,64 @@
     const g = (STATE.destrezas && STATE.destrezas[id]) || { nivel: 0, rondas: 0, ultima: null };
     return Object.assign({}, g, { nivel: Math.max(g.nivel || 0, destrezasIntentadas().has(id) ? 1 : 0) });
   }
+  /* Tareas semanales (v1.11). El maestro las pone desde el panel; aquí solo se leen.
+     Cada una pide contestar `meta` preguntas de una ruta o de una destreza entre el
+     lunes `semana` y el domingo. El avance se cuenta con STATE.intentos (sin los del
+     simulacro). Se guardan en el equipo para verlas sin conexión. */
+  const CLAVE_TAREAS = "crece10:tareas" + NUBE.sufijo();
+  let TAREAS = [];
+  try { TAREAS = JSON.parse(localStorage.getItem(CLAVE_TAREAS) || "[]") || []; } catch (e) { TAREAS = []; }
+  let tareasPedidas = 0;
+  function finDeSemana(lunes) {
+    const [y, m, d] = lunes.split("-").map(Number);
+    return fechaLocal(new Date(y, m - 1, d + 6));
+  }
+  function tareasDeLaSemana() {
+    const l = fechaLocal(lunesDe(new Date()));
+    return TAREAS.filter(t => t && t.semana === l && (t.tipo === "ruta" ? MOD[t.objetivo] : DZ[t.objetivo]));
+  }
+  function avanceTarea(t) {
+    const fin = finDeSemana(t.semana);
+    return STATE.intentos.filter(i => i.fecha >= t.semana && i.fecha <= fin && i.modo !== "examen" &&
+      (t.tipo === "ruta" ? i.mod === t.objetivo : destrezaDe(itemPorId(i.id)) === t.objetivo)).length;
+  }
+  function nombreTarea(t) {
+    return t.tipo === "ruta" ? `la ruta ${MOD[t.objetivo].corto}` : `${DZ[t.objetivo].t} (${MOD[DZ[t.objetivo].modulo].corto})`;
+  }
+  function tarjetaTareas() {
+    const ts = tareasDeLaSemana();
+    if (!ts.length) return "";
+    return `<div class="tareas-semana" aria-label="Tareas de tu maestro para esta semana">
+      <p class="tareas-titulo">${ts.length === 1 ? "Tarea de tu maestro" : "Tareas de tu maestro"} · hasta el domingo</p>
+      ${ts.map(t => {
+        const n = Math.min(avanceTarea(t), t.meta), hecha = n >= t.meta;
+        const boton = hecha ? `<span class="chip verde">${ICON.check} Completada</span>`
+          : t.tipo === "ruta" ? `<button class="btn btn-primary btn-sm" data-action="iniciar-practica" data-mod="${esc(t.objetivo)}" data-n="10">Practicar ${ICON.arrow}</button>`
+          : `<button class="btn btn-primary btn-sm" data-action="iniciar-destreza" data-dz="${esc(t.objetivo)}">Practicar ${ICON.arrow}</button>`;
+        return `<div class="tarea${hecha ? " hecha" : ""}">
+          <div class="tarea-texto">
+            <b>${t.meta} preguntas de ${esc(nombreTarea(t))}</b>
+            ${t.nota ? `<span class="tarea-nota">${esc(t.nota)}</span>` : ""}
+            <div class="tarea-avance"><div class="bar"><i style="width:${pct(n, t.meta)}%"></i></div><span>${n} de ${t.meta}</span></div>
+          </div>
+          ${boton}
+        </div>`;
+      }).join("")}
+    </div>`;
+  }
+  // Pide las tareas a la nube (como mucho una vez por minuto) y repinta Inicio si cambiaron.
+  async function refrescarTareas() {
+    if (!NUBE.usuario() || !NUBE.traerAsignaciones || Date.now() - tareasPedidas < 60000) return;
+    tareasPedidas = Date.now();
+    try {
+      const xs = await NUBE.traerAsignaciones(fechaLocal(lunesDe(new Date())));
+      if (!xs) return;
+      const cambio = JSON.stringify(xs) !== JSON.stringify(TAREAS);
+      TAREAS = xs;
+      try { localStorage.setItem(CLAVE_TAREAS, JSON.stringify(xs)); } catch (e) { /* nada */ }
+      if (cambio && (rutaActual()[0] || "inicio") === "inicio" && !necesitaEntrar()) vInicio();
+    } catch (e) { /* sin conexión: se usan las guardadas */ }
+  }
   // Siguiente destreza sugerida: en orden del curso (la Base primero si se sugiere),
   // la primera que no llega a Competente; si todas llegan, la primera sin Dominar.
   function siguienteDestreza() {
@@ -760,7 +818,7 @@
     }
     // Salir de un simulacro en curso conserva la sesión: Inicio, Practica y
     // Simulacro muestran el aviso, y empezar otra cosa pide confirmar.
-    if (r === "inicio") { document.title = "CRECE 10 · Matemáticas — Práctica guiada"; vInicio(); }
+    if (r === "inicio") { document.title = "CRECE 10 · Matemáticas — Práctica guiada"; vInicio(); refrescarTareas(); }
     else if (r === "aprende") { document.title = "Aprende · CRECE 10"; vAprende(); }
     else if (r === "modulo") { document.title = (MOD[partes[1]] ? MOD[partes[1]].nombre + " · " : "") + "CRECE 10"; vModulo(partes[1], partes[2]); }
     else if (r === "practica") {
@@ -820,6 +878,7 @@
             <h3 id="rutaHoy">Tu ruta de hoy</h3>
             <p class="tiny">${hechos ? "Continúa donde quedaste." : "Tres pasos para empezar sin profesor al lado."}</p>
             ${avisoSesionPendiente()}
+            ${tarjetaTareas()}
             ${avisoBase("margin:10px 0 14px")}
             <div class="route-step">
               <span class="route-num">1</span>
