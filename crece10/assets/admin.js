@@ -8,6 +8,7 @@
  *   #/grupos                     grupos y crear grupo
  *   #/grupo/<id>/resumen         resumen, alertas y evolución semanal
  *   #/grupo/<id>/estudiantes     tabla por estudiante y acciones (PIN, desactivar, borrar)
+ *   #/grupo/<id>/estudiante/<e>  detalle de un estudiante: evolución, destrezas, errores y actividad
  *   #/grupo/<id>/preguntas       preguntas más falladas y la opción incorrecta más elegida
  *   #/grupo/<id>/cuentas         crear cuentas en lote e imprimir tarjetas
  *
@@ -235,6 +236,11 @@
     const it = ITEM[clave];
     return { gen: false, it, titulo: it ? textoPlano(it.enunciado) : clave, indicador: it ? it.indicador : "", modulo: it ? it.modulo : "" };
   }
+  // La idea o fórmula de la ruta que conviene repasar para un ítem (su campo repaso).
+  function ideaDe(it, m) {
+    const rep = it && m && /^([if])(\d+)$/.exec(it.repaso || "");
+    return rep ? ((rep[1] === "i" ? m.ideas : m.formulas) || [])[Number(rep[2])] || null : null;
+  }
   function preguntasDificiles(intentos) {
     const g = new Map();
     intentos.forEach(i => {
@@ -399,7 +405,7 @@
         <article class="card">
           <h3>Necesitan atención</h3>
           ${conAlerta.length ? `<ul class="alertas">${conAlerta.slice(0, 10).map(r => `<li>
-              <b>${esc(r.e.codigo)}</b> <span>${esc(r.e.nombre)}</span>
+              <b>${enlaceEst(d, r.e, r.e.codigo)}</b> <span>${esc(r.e.nombre)}</span>
               <div>${r.alertas.filter(a => a.k !== "gris").map(a => `<span class="chip ${a.k}"${a.det ? ` title="${esc(a.det)}"` : ""}>${esc(a.t)}${a.det ? `<span class="sr-only">: ${esc(a.det)}</span>` : ""}</span>`).join(" ")}</div>
             </li>`).join("")}</ul>
             ${conAlerta.length > 10 ? `<a class="tiny" href="#/grupo/${d.grupo.id}/estudiantes">Ver los ${conAlerta.length} en la tabla</a>` : ""}`
@@ -465,7 +471,8 @@
   }
 
   // Una sola serie: un solo tono, título en vez de leyenda, tooltip y tabla equivalente.
-  function graficaSemanas(ss) {
+  // deUno: la gráfica de un solo estudiante (sin contar estudiantes en el detalle).
+  function graficaSemanas(ss, deUno) {
     const W = 720, H = 220, mi = 40, md = 14, ma = 14, mb = 30;
     const ancho = W - mi - md, alto = H - ma - mb;
     const x = i => mi + (ss.length === 1 ? ancho / 2 : (i * ancho) / (ss.length - 1));
@@ -476,14 +483,14 @@
     pts.forEach(p => { if (p.cy == null) { abierto = false; return; } d += `${abierto ? "L" : "M"}${p.cx.toFixed(1)},${p.cy.toFixed(1)}`; abierto = true; });
     const ultimo = [...pts].reverse().find(p => p.cy != null);
     return `<div class="grafica" id="grafSemanas">
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Precisión semanal del grupo en las últimas ${ss.length} semanas">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Precisión semanal ${deUno ? "del estudiante" : "del grupo"} en las últimas ${ss.length} semanas">
         ${[0, 25, 50, 75, 100].map(v => `<line class="g-rejilla" x1="${mi}" x2="${W - md}" y1="${y(v)}" y2="${y(v)}"/><text class="g-eje" x="${mi - 8}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`).join("")}
         ${pts.map(p => `<text class="g-eje" x="${p.cx}" y="${H - 8}" text-anchor="middle">${fechaCorta(p.s.lunes)}</text>`).join("")}
         <path class="g-linea" d="${d}"/>
         ${pts.filter(p => p.cy != null).map(p => `<circle class="g-punto" cx="${p.cx}" cy="${p.cy}" r="4.5"/>`).join("")}
         ${ultimo ? `<text class="g-etiqueta" x="${ultimo.cx - 10}" y="${ultimo.s.pct > 85 ? ultimo.cy + 20 : ultimo.cy - 12}" text-anchor="end">${ultimo.s.pct}%</text>` : ""}
         ${pts.map(p => `<rect class="g-zona" x="${p.cx - ancho / ss.length / 2}" y="${ma}" width="${ancho / ss.length}" height="${alto}" tabindex="0"
-            data-tip="${esc(`Semana del ${fechaCorta(p.s.lunes)}: ${p.s.pct == null ? "sin respuestas" : p.s.pct + "% de precisión"} · ${p.s.n} respuestas de ${p.s.est} ${p.s.est === 1 ? "estudiante" : "estudiantes"}`)}"
+            data-tip="${esc(`Semana del ${fechaCorta(p.s.lunes)}: ${p.s.pct == null ? "sin respuestas" : p.s.pct + "% de precisión"} · ${p.s.n} ${p.s.n === 1 ? "respuesta" : "respuestas"}${deUno ? "" : ` de ${p.s.est} ${p.s.est === 1 ? "estudiante" : "estudiantes"}`}`)}"
             data-x="${p.cx}"/>`).join("")}
         <line class="g-guia" id="gGuia" x1="0" x2="0" y1="${ma}" y2="${ma + alto}" visibility="hidden"/>
       </svg>
@@ -536,8 +543,8 @@
             ${th("destrezas", "Destrezas", `title="Destrezas de la prueba en Competente o Dominada (de ${DZ_PRUEBA.length})"`)}${th("simulacro", "Simulacro")}${th("alertas", "Alertas")}<th scope="col">Cuenta</th>
           </tr></thead>
           <tbody>${filas.map(r => `<tr class="${r.e.activo ? "" : "inactivo"}">
-            <td class="mono">${esc(r.e.codigo)}</td>
-            <td>${esc(r.e.nombre)}</td>
+            <td class="mono">${enlaceEst(d, r.e, r.e.codigo)}</td>
+            <td>${enlaceEst(d, r.e, r.e.nombre)}</td>
             <td class="tiny">${r.ultimo ? (r.dias === 0 ? "Hoy" : r.dias === 1 ? "Ayer" : `Hace ${r.dias} días`) : "Nunca"}</td>
             <td class="num">${r.n}</td>
             <td class="num">${r.prec7 == null ? "—" : r.prec7 + "%"}</td>
@@ -556,6 +563,153 @@
       </div>` : `<div class="empty" style="margin-top:22px"><p style="margin:0 0 10px">Este grupo todavía no tiene cuentas.</p><a class="btn btn-primary btn-sm" href="#/grupo/${d.grupo.id}/cuentas">Crear cuentas</a></div>`}`;
   }
 
+  /* ── Detalle de un estudiante (v1.10) ──
+     Todo sale de los datos del grupo que ya están cargados: el maestro ve aquí lo
+     mismo que ya podía leer (RLS), ordenado para saber en qué ayudar. */
+  const enlaceEst = (d, e, texto) => `<a href="#/grupo/${d.grupo.id}/estudiante/${e.id}">${esc(texto)}</a>`;
+  const MODOS_TXT = { practica: "Práctica", diagnostico: "Diagnóstico", examen: "Simulacro", repaso: "Repaso" };
+  function rachaSemanas(xs) {
+    const sem = new Set(xs.map(i => lunesDe(i.fecha_local)));
+    const d = new Date(lunesDe(hoy()) + "T12:00:00");
+    if (!sem.has(fechaLocal(d))) d.setDate(d.getDate() - 7);
+    let n = 0;
+    while (sem.has(fechaLocal(d)) && n < 104) { n++; d.setDate(d.getDate() - 7); }
+    return n;
+  }
+  function erroresDe(xs) {
+    const g = new Map();
+    xs.forEach(i => {
+      const k = claveItem(i.item_id);
+      const x = g.get(k) || { clave: k, ejemplo: i.item_id, n: 0, fallos: 0, opc: {}, ultimaFalla: "", ultimoOk: false };
+      x.n++; x.ultimoOk = !!i.ok && !i.pista;
+      if (!i.ok) {
+        x.fallos++; x.ultimaFalla = i.fecha_local; x.ejemplo = i.item_id;
+        if (i.opcion != null && !/^GEN:/.test(k)) x.opc[i.opcion] = (x.opc[i.opcion] || 0) + 1;
+      }
+      g.set(k, x);
+    });
+    return [...g.values()].filter(x => x.fallos > 0)
+      .sort((a, b) => b.fallos - a.fallos || String(b.ultimaFalla).localeCompare(String(a.ultimaFalla)));
+  }
+  function vEstudiante(d, estId) {
+    const r = porEstudiante(d).find(x => x.e.id === estId);
+    if (!r) {
+      return `${cabeceraGrupo(d, "estudiantes")}
+        <div class="empty" style="margin-top:22px"><p style="margin:0 0 10px">Ese estudiante ya no está en este grupo. Puede que se haya borrado.</p>
+        <a class="btn btn-secondary btn-sm" href="#/grupo/${d.grupo.id}/estudiantes">Volver a los estudiantes</a></div>`;
+    }
+    const e = r.e;
+    const xs = d.intentos.filter(i => i.estudiante_id === e.id);
+    const exs = d.examenes.filter(x => x.estudiante_id === e.id);
+    const diag = xs.filter(i => i.modo === "diagnostico");
+    const pDiag = diag.length ? pct(diag.reduce((s, i) => s + valor(i), 0), diag.length) : null;
+    const errs = erroresDe(xs).slice(0, 8);
+    const recientes = xs.slice(-15).reverse();
+    const semanas = porSemana(xs, 10);
+    const alertas = r.alertas.filter(a => a.k !== "gris" || !e.activo);
+
+    const filaDz = x => `<li class="est-dz"><span>${esc(x.t)}</span><span class="chip nivel-chip n${r.dz[x.id]}">${NIVELES_DZ[r.dz[x.id]]}</span></li>`;
+    const resultado = i => (i.ok ? (i.pista ? `<span class="dom medio">Con ayuda</span>` : `<span class="dom alto">Bien</span>`) : `<span class="dom bajo">Mal</span>`);
+
+    return `${cabeceraGrupo(d, "estudiantes")}
+      <div class="est-cab">
+        <a class="tiny" href="#/grupo/${d.grupo.id}/estudiantes">← Todos los estudiantes</a>
+        <h2 style="margin:6px 0 2px">${esc(e.nombre)} <span class="mono tiny">${esc(e.codigo)}</span></h2>
+        <p class="tiny" style="margin:0">${e.activo ? "Cuenta activa" : "Cuenta desactivada"} · último uso: ${r.ultimo ? (r.dias === 0 ? "hoy" : r.dias === 1 ? "ayer" : `hace ${r.dias} días`) : "nunca"}</p>
+        ${alertas.length ? `<div style="margin-top:8px">${alertas.map(a => `<span class="chip ${a.k}"${a.det ? ` title="${esc(a.det)}"` : ""}>${esc(a.t)}${a.det ? `<span class="sr-only">: ${esc(a.det)}</span>` : ""}</span>`).join(" ")}</div>` : ""}
+      </div>
+
+      <div class="stat-strip" style="margin-top:18px">
+        <div class="stat"><b>${r.n}</b><span>Respuestas en total</span></div>
+        <div class="stat"><b>${r.prec7 == null ? "—" : r.prec7 + "%"}</b><span>Precisión (7 días, ${r.sem} resp.)</span></div>
+        <div class="stat"><b>${rachaSemanas(xs)}</b><span>Semanas seguidas con práctica</span></div>
+        <div class="stat"><b>${r.mejorEx == null ? "—" : r.mejorEx + "%"}</b><span>${r.mejorEx == null ? "Sin simulacros" : "Mejor simulacro · " + nivel(r.mejorEx)}</span></div>
+      </div>
+
+      ${r.n ? `
+      <article class="card" style="margin-top:18px">
+        <h3>Precisión por semana</h3>
+        <p class="tiny">Últimas 10 semanas, de lunes a domingo. Acierto = 1; con ayuda = 0.5.</p>
+        ${graficaSemanas(semanas, true)}
+        <details style="margin-top:10px"><summary class="tiny">Ver como tabla</summary>
+          <table class="history"><thead><tr><th>Semana del</th><th>Precisión</th><th>Respuestas</th></tr></thead>
+          <tbody>${semanas.map(s => `<tr><td>${fechaCorta(s.lunes)}</td><td>${s.pct == null ? "—" : s.pct + "%"}</td><td>${s.n}</td></tr>`).join("")}</tbody></table>
+        </details>
+      </article>
+
+      <div class="grid grid-2" style="margin-top:18px;align-items:start">
+        <article class="card">
+          <h3>Diagnóstico y simulacros</h3>
+          ${pDiag == null && !exs.length ? `<p class="tiny" style="margin:0">Todavía no tiene diagnóstico ni simulacros.</p>` : `
+          <table class="history"><thead><tr><th>Fecha</th><th>Prueba</th><th>Resultado</th><th>Nivel aprox.</th></tr></thead>
+          <tbody>
+            ${pDiag == null ? "" : `<tr><td>${fechaCorta(diag[0].fecha_local)}</td><td>Diagnóstico</td><td>${pDiag}%</td><td>${nivel(pDiag)}</td></tr>`}
+            ${exs.map(x => { const p = pct(x.correctas, x.total); return `<tr><td>${fechaCorta(x.fecha_local)}</td><td>Simulacro</td><td>${p}% <span class="tiny">(${x.correctas} de ${x.total}, ${x.minutos} min)</span></td><td>${nivel(p)}</td></tr>`; }).join("")}
+          </tbody></table>
+          ${pDiag != null && r.ultimoEx != null ? `<p class="tiny" style="margin:10px 0 0">Del diagnóstico al último simulacro: <b>${r.ultimoEx - pDiag >= 0 ? "+" : ""}${r.ultimoEx - pDiag} puntos</b>.</p>` : ""}`}
+          <p class="tiny" style="margin:10px 0 0">El nivel es una referencia propia (40, 65 y 85 %): el DEPR no publica los puntos de corte.</p>
+        </article>
+
+        <article class="card">
+          <h3>Dominio por ruta</h3>
+          <p class="tiny">Últimos 40 intentos de cada ruta.</p>
+          ${MODS.map(m => { const x = r.dom[m.id]; return `<div class="mastery-row">
+            <span class="name">${esc(m.corto)}</span>
+            <div class="bar" style="--c:var(--verde)"><i style="width:${x.pct || 0}%"></i></div>
+            <span class="pct"${x.pct == null ? "" : ` title="${x.pct}% en ${x.n} ${x.n === 1 ? "intento" : "intentos"}"`}>${x.pct == null ? "—" : x.pct + "%"}</span>
+          </div>`; }).join("")}
+        </article>
+      </div>
+
+      <article class="card" style="margin-top:18px">
+        <h3>Destrezas</h3>
+        <p class="tiny">${r.competentes} de ${DZ_PRUEBA.length} destrezas de la prueba en Competente o Dominada. Sube con 3 de 4 a la primera y sin pista.</p>
+        <div class="grid grid-3 est-dz-rutas">
+          ${MODS.filter(m => (m.destrezas || []).length).map(m => `<div>
+            <b class="tiny">${esc(m.corto)}</b>
+            <ul class="est-dz-lista">${DESTREZAS.filter(x => x.modulo === m.id).map(filaDz).join("")}</ul>
+          </div>`).join("")}
+        </div>
+      </article>
+
+      <article class="card" style="margin-top:18px">
+        <h3>Errores frecuentes</h3>
+        ${errs.length ? `<p class="tiny">Las preguntas que más falla. La opción incorrecta que elige dice qué idea confunde.</p>
+          ${errs.map(x => {
+            const inf = infoItem(x.clave, x.ejemplo);
+            const it = inf.it, m = MOD[inf.modulo];
+            const [opTop] = Object.entries(x.opc).sort((a, b) => b[1] - a[1])[0] || [];
+            const idea = ideaDe(it, m);
+            return `<div class="est-error">
+              <div class="q-meta" style="margin-bottom:4px">
+                ${m ? `<span class="chip">${esc(m.corto)}</span>` : ""}
+                <span class="chip ${x.ultimoOk ? "verde" : "coral"}">${x.ultimoOk ? "Ya la acertó después" : "Sigue fallando"}</span>
+                <span class="tiny">${x.fallos} ${x.fallos === 1 ? "fallo" : "fallos"} de ${x.n} · último: ${fechaCorta(x.ultimaFalla)}</span>
+              </div>
+              <p class="pregunta-texto" style="margin:0">${paralelas(esc(inf.titulo.slice(0, 180)))}${inf.titulo.length > 180 ? "…" : ""}</p>
+              ${!inf.gen && it && it.tipo === "sm" && opTop != null ? `<p class="tiny" style="margin:6px 0 0"><b>Elige ${String.fromCharCode(65 + Number(opTop))}</b> (${esc(it.opciones[opTop])}).${it.distractores && it.distractores[opTop] ? " " + esc(it.distractores[opTop]) : ""}</p>` : ""}
+              ${idea ? `<p class="tiny" style="margin:6px 0 0"><b>Idea para repasar:</b> ${esc(idea.t || idea.f)}.</p>` : ""}
+            </div>`;
+          }).join("")}`
+        : `<p class="tiny" style="margin:0">No tiene fallos registrados.</p>`}
+      </article>
+
+      <article class="card" style="margin-top:18px">
+        <h3>Actividad reciente</h3>
+        <div class="tabla-scroll"><table class="history">
+          <thead><tr><th>Fecha</th><th>Modo</th><th>Ruta</th><th>Pregunta</th><th>Resultado</th><th>Tiempo</th></tr></thead>
+          <tbody>${recientes.map(i => {
+            const inf = infoItem(claveItem(i.item_id), i.item_id);
+            return `<tr><td>${fechaCorta(i.fecha_local)}</td><td>${MODOS_TXT[i.modo] || esc(i.modo)}</td><td>${esc(MOD[i.modulo] ? MOD[i.modulo].corto : i.modulo)}</td>
+              <td class="tiny">${paralelas(esc(inf.titulo.slice(0, 70)))}${inf.titulo.length > 70 ? "…" : ""}</td><td>${resultado(i)}</td>
+              <td class="num">${i.segundos == null ? "—" : i.segundos + " s"}</td></tr>`;
+          }).join("")}</tbody>
+        </table></div>
+        ${xs.length > 15 ? `<p class="tiny" style="margin:10px 0 0">Las 15 más recientes de ${xs.length}.</p>` : ""}
+      </article>`
+      : `<div class="empty" style="margin-top:18px"><p style="margin:0">Todavía no ha practicado. Cuando conteste su primera pregunta, aquí aparecerán su evolución, sus destrezas y sus errores.</p></div>`}`;
+  }
+
   /* ── Preguntas difíciles ── */
   function vPreguntas(d) {
     const ps = preguntasDificiles(d.intentos).slice(0, 15);
@@ -568,8 +722,7 @@
         const [opTop, nTop] = opcs[0] || [];
         const conOpc = opcs.reduce((s, [, n]) => s + n, 0);
         const m = MOD[inf.modulo];
-        const rep = it && m && /^([if])(\d+)$/.exec(it.repaso || "");
-        const idea = rep ? (rep[1] === "i" ? m.ideas : m.formulas)[Number(rep[2])] : null;
+        const idea = ideaDe(it, m);
         return `<article class="card pregunta-card">
           <div class="pregunta-cab">
             <span class="pregunta-num">${k + 1}</span>
@@ -966,7 +1119,7 @@
     $$(".solo-admin").forEach(x => { x.hidden = !esAdmin(); });
     // Primer acceso de un maestro: no pasa de aquí hasta crear su contraseña.
     if (ses.debe) { vClave(true); return; }
-    const [r, id, tab] = partes();
+    const [r, id, tab, estId] = partes();
     try {
       if (r === "clave") { vClave(false); return; }
       if (r === "maestros") { if (!esAdmin()) { location.hash = "#/grupos"; return; } await vMaestros(); return; }
@@ -979,6 +1132,13 @@
           ? "Ese grupo ya no existe. Puede que se haya borrado."
           : "Ese grupo no está asignado a tu cuenta, o ya no existe. Si debería ser tuyo, pídele al administrador que te lo asigne.",
           "Grupo no disponible");
+        if (tab === "estudiante" && estId) {
+          const est = d.est.find(x => x.id === estId);
+          document.title = `${est ? est.nombre + " · " : ""}${d.grupo.nombre} · Panel CRECE 10`;
+          $("#vista").innerHTML = `<section class="section"><div class="wrap">${vEstudiante(d, estId)}</div></section>`;
+          activarGrafica();
+          return;
+        }
         const t = ["resumen", "estudiantes", "preguntas", "cuentas"].includes(tab) ? tab : "resumen";
         document.title = `${d.grupo.nombre} · Panel CRECE 10`;
         const html = t === "resumen" ? vResumen(d) : t === "estudiantes" ? vEstudiantes(d) : t === "preguntas" ? vPreguntas(d) : vCuentas(d);
