@@ -538,7 +538,10 @@
       ${d.est.length ? `
       <div class="admin-barra">
         <p class="tiny" style="margin:0">Dominio = últimos 40 intentos de cada ruta. <span class="dom alto">65 % o más</span> <span class="dom medio">40 a 64 %</span> <span class="dom bajo">menos de 40 %</span></p>
-        <button class="btn btn-secondary btn-sm" data-action="csv-estudiantes">Descargar para Excel</button>
+        <div style="text-align:right">
+          <button class="btn btn-secondary btn-sm" data-action="csv-estudiantes">Descargar para Excel</button>
+          <p class="tiny" style="margin:6px 0 0;max-width:340px">Incluye una nota sugerida: ${PESOS_NOTA.simulacro} % último simulacro, ${PESOS_NOTA.destrezas} % destrezas en Competente o más y ${PESOS_NOTA.tareas} % tareas completadas (semanas terminadas). Si falta una parte, cuentan las demás.</p>
+        </div>
       </div>
       <div class="tabla-scroll">
         <table class="admin-tabla">
@@ -989,14 +992,40 @@
   const csvCelda = v => { const s = String(v == null ? "" : v); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const csv = filas => "﻿" + filas.map(f => f.map(csvCelda).join(";")).join("\r\n");
 
+  /* Nota sugerida para el registro (v1.12). Solo va en el Excel: CRECE 10 no pone notas
+     en la app. Pesos: último simulacro, destrezas de la prueba en Competente o más y
+     tareas completadas de las semanas ya terminadas. Si falta una parte, su peso se
+     reparte entre las demás; sin ninguna, la nota queda en blanco. Escala A-F escolar. */
+  const PESOS_NOTA = { simulacro: 40, destrezas: 30, tareas: 30 };
+  const LETRAS = [{ min: 90, l: "A" }, { min: 80, l: "B" }, { min: 70, l: "C" }, { min: 60, l: "D" }, { min: 0, l: "F" }];
+  function tareasCerradas(d, r) {
+    const l0 = lunesDe(hoy());
+    const ts = (d.tareas || []).filter(t => t.semana < l0 && tareaValida(t));
+    const xs = d.intentos.filter(i => i.estudiante_id === r.e.id);
+    return { hechas: ts.filter(t => avanceTarea(t, xs) >= t.meta).length, total: ts.length };
+  }
+  function notaDe(d, r) {
+    const tc = tareasCerradas(d, r);
+    const partes = [
+      r.ultimoEx != null ? { p: PESOS_NOTA.simulacro, v: r.ultimoEx } : null,
+      r.n ? { p: PESOS_NOTA.destrezas, v: pct(r.competentes, DZ_PRUEBA.length) } : null,
+      tc.total ? { p: PESOS_NOTA.tareas, v: pct(tc.hechas, tc.total) } : null
+    ].filter(Boolean);
+    const peso = partes.reduce((a, x) => a + x.p, 0);
+    if (!peso) return { tc, nota: null, letra: "" };
+    const nota = Math.round(partes.reduce((a, x) => a + x.p * x.v, 0) / peso);
+    return { tc, nota, letra: LETRAS.find(x => nota >= x.min).l };
+  }
   function csvEstudiantes(d) {
     const filas = porEstudiante(d);
     descargar(`crece10-grupo-${d.grupo.nombre}-${hoy()}.csv`, csv([
-      ["Código", "Nombre", "Activo", "Último uso", "Respuestas", "Precisión 7 días", ...MODS.map(m => m.nombre), "Destrezas en Competente o más", ...DESTREZAS.map(x => "Destreza: " + x.t), "Mejor simulacro", "Nivel aproximado", "Alertas"],
-      ...filas.map(r => [r.e.codigo, r.e.nombre, r.e.activo ? "Sí" : "No", r.ultimo ? r.ultimo.slice(0, 10) : "", r.n,
+      ["Código", "Nombre", "Activo", "Último uso", "Respuestas", "Precisión 7 días", ...MODS.map(m => m.nombre), "Destrezas en Competente o más", ...DESTREZAS.map(x => "Destreza: " + x.t), "Mejor simulacro", "Nivel aproximado", "Último simulacro", "Tareas completadas", "Nota sugerida (0-100)", "Nota en letra", "Alertas"],
+      ...filas.map(r => ({ r, nt: notaDe(d, r) })).map(({ r, nt }) => [r.e.codigo, r.e.nombre, r.e.activo ? "Sí" : "No", r.ultimo ? r.ultimo.slice(0, 10) : "", r.n,
         r.prec7 == null ? "" : r.prec7 + "%", ...MODS.map(m => r.dom[m.id].pct == null ? "" : r.dom[m.id].pct + "%"),
         `${r.competentes} de ${DZ_PRUEBA.length}`, ...DESTREZAS.map(x => NIVELES_DZ[r.dz[x.id]]),
-        r.mejorEx == null ? "" : r.mejorEx + "%", r.mejorEx == null ? "" : nivel(r.mejorEx), r.alertas.map(a => a.t + (a.det ? " (" + a.det + ")" : "")).join(" · ")])
+        r.mejorEx == null ? "" : r.mejorEx + "%", r.mejorEx == null ? "" : nivel(r.mejorEx),
+        r.ultimoEx == null ? "" : r.ultimoEx + "%", nt.tc.total ? `${nt.tc.hechas} de ${nt.tc.total}` : "",
+        nt.nota == null ? "" : nt.nota, nt.letra, r.alertas.map(a => a.t + (a.det ? " (" + a.det + ")" : "")).join(" · ")])
     ]), "text/csv;charset=utf-8");
   }
   async function respaldo() {
