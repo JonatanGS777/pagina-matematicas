@@ -1,0 +1,1 @@
+import{y as e}from"./index-CiEGiTnB.js";import{estadoDeMuestra as t,tareasDeMuestra as n}from"./datos-1ZDGqd3V.js";function r(r=null){return e({perfil:{id:`muestra`,codigo:`K7P4M`,nombre:`Adriana`,grupo:`10-1`},estado:t(),tareas:n(),envio:`ok`,pendientes:0,sesion:r}),null}export{r as cargarDatosDeMuestra};
