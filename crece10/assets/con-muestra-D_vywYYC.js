@@ -1,0 +1,1 @@
+import{y as e}from"./index-sp8wXivN.js";import{estadoDeMuestra as t,tareasDeMuestra as n}from"./datos-D4Cz8GPW.js";function r(r=null){return e({perfil:{id:`muestra`,codigo:`10-1-07`,nombre:`Adriana`,grupo:`10-1`},estado:t(),tareas:n(),envio:`ok`,pendientes:0,sesion:r}),null}export{r as cargarDatosDeMuestra};
